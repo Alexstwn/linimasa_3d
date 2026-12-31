@@ -1,0 +1,74 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linimasa 3D 2026</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js"></script>
+<style>
+body{margin:0;background:#071019;color:#fff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+nav{display:flex;gap:10px;padding:10px;flex-wrap:wrap;justify-content:center;align-items:center}
+button,input{font:inherit;padding:8px}
+#box{position:relative;overflow:hidden}#stage{width:540px;height:960px;transform-origin:0 0;position:relative}
+#map,#ov{position:absolute;inset:0;width:540px;height:960px}
+.maplibregl-canvas{position:absolute;top:0;left:0}
+</style></head><body>
+<nav><input type="file" id="f" accept=".json"><button id="play" disabled>Putar</button><button id="rec" disabled>Rekam video</button><span id="st">Pilih Linimasa.json</span></nav>
+<div id="box"><div id="stage"><div id="map"></div><canvas id="ov" width="1080" height="1920"></canvas></div></div>
+<script>
+const $=i=>document.getElementById(i),say=t=>$('st').textContent=t;
+function fit(){const s=Math.min(innerWidth/540,(innerHeight-70)/960);$('stage').style.transform=`scale(${s})`;$('box').style.cssText=`width:${540*s}px;height:${960*s}px`}
+onresize=fit;fit();
+const map=new maplibregl.Map({container:'map',pixelRatio:2,preserveDrawingBuffer:true,interactive:false,attributionControl:false,fadeDuration:0,maxTileCacheSize:2000,center:[106.83,-6.2],zoom:9,pitch:55,
+style:{version:8,sources:{s:{type:'raster',tileSize:256,maxzoom:14,tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg']}},layers:[{id:'b',type:'background',paint:{'background-color':'#0d1c33'}},{id:'s',type:'raster',source:'s',paint:{'raster-brightness-max':.75,'raster-saturation':-.1}}]}});
+map.on('error',()=>say('Sebagian peta gagal dimuat. Cek koneksi internet.'));
+const COL={MOTORCYCLING:'#ff46aa',IN_PASSENGER_VEHICLE:'#3cd2ff',WALKING:'#78ff82',FLY:'#ffc83c'};
+const ll=s=>{const [a,b]=s.match(/-?\d+(\.\d+)?/g).map(Number);return[b,a]};
+let trips=[],run=0;
+$('f').onchange=async e=>{try{
+ const d=JSON.parse(await e.target.files[0].text()),S=Array.isArray(d)?d:d.semanticSegments;
+ const P=S.flatMap(x=>x.timelinePath||[]).filter(p=>p.time).map(p=>[Date.parse(p.time),ll(p.point)]).sort((a,b)=>a[0]-b[0]);
+ trips=S.filter(x=>x.activity&&x.startTime.startsWith('2026')).sort((a,b)=>Date.parse(a.startTime)-Date.parse(b.startTime)).map(x=>{
+  const a=x.activity,t0=Date.parse(x.startTime),t1=Date.parse(x.endTime),km=(+a.distanceMeters||0)/1000;
+  const s=ll(a.start.latLng||a.start),z=ll(a.end.latLng||a.end),type=km>1000?'FLY':a.topCandidate.type;
+  const p=type=='FLY'?Array.from({length:81},(_,i)=>[s[0]+(z[0]-s[0])*i/80,s[1]+(z[1]-s[1])*i/80]):[s,...P.filter(q=>q[0]>=t0&&q[0]<=t1).map(q=>q[1]),z];
+  const len=[0];for(let i=1;i<p.length;i++)len[i]=len[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);
+  return{p,len,km,type,date:new Date(t0),w:type=='FLY'?20:1+Math.sqrt(Math.min(km,30))}});
+ if(!trips.length)return say('Tidak ada perjalanan 2026 di file ini.');
+ let c=0;const W=trips.reduce((s,t)=>s+t.w,0);trips.forEach(t=>{t.a=c/W;c+=t.w;t.b=c/W});
+ $('play').disabled=$('rec').disabled=false;say(trips.length+' perjalanan siap');preview();
+}catch(err){say('File tidak bisa dibaca: '+err.message)}};
+function cam(list){const b=new maplibregl.LngLatBounds();list.forEach(t=>t.p.forEach(q=>b.extend(q)));
+ const c=map.cameraForBounds(b,{padding:{top:200,bottom:200,left:70,right:70}});return{lng:c.center.lng,lat:c.center.lat,z:Math.min(c.zoom-.3,12.5)}}
+const g=$('ov').getContext('2d');
+function path(t,f){const end=t.len.at(-1)*f,o=[t.p[0]];for(let i=1;i<t.p.length;i++){if(t.len[i]<=end){o.push(t.p[i]);continue}
+  const k=(end-t.len[i-1])/(t.len[i]-t.len[i-1]||1),a=t.p[i-1],b=t.p[i];o.push([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]);break}
+ const s=o.map(q=>{const r=map.project(q);return[r.x*2,r.y*2]});
+ if(t.type=='FLY'){const A=map.project(t.p[0]),B=map.project(t.p.at(-1)),h=Math.hypot(A.x-B.x,A.y-B.y)*.5;s.forEach((q,i)=>{const u=Math.min(i/80,f);q[1]-=Math.sin(Math.PI*u)*h})}
+ return s}
+function stroke(s,c,w,a){g.globalAlpha=a;g.strokeStyle=c;g.lineWidth=w;g.lineJoin=g.lineCap='round';g.beginPath();s.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.stroke();g.globalAlpha=1}
+function text(t,x,y,n,al='center'){g.font=`bold ${n}px system-ui,sans-serif`;g.textAlign=al;g.lineWidth=n/8;g.strokeStyle='#000a';g.strokeText(t,x,y);g.fillStyle='#fff';g.fillText(t,x,y)}
+function draw(i,f,done){g.clearRect(0,0,1080,1920);
+ for(let j=0;j<=i;j++){const t=trips[j],s=path(t,j<i?1:f),c=COL[t.type]||'#fff';stroke(s,c,18,.2);stroke(s,c,6,1);
+  if(j==i&&!done){stroke(s,'#fff',3,1);const q=s.at(-1);g.fillStyle=c;g.globalAlpha=.4;g.beginPath();g.arc(...q,26,0,7);g.fill();g.globalAlpha=1;g.fillStyle='#fff';g.beginPath();g.arc(...q,9,0,7);g.fill()}}
+ const km=trips.slice(0,i).reduce((s,t)=>s+t.km,0)+trips[i].km*f;
+ text(Math.round(km).toLocaleString('id-ID')+' km',540,170,112);
+ text(done?'Perjalananku 2026':trips[i].date.toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}),540,235,40);
+ [['Motor','MOTORCYCLING'],['Mobil','IN_PASSENGER_VEHICLE'],['Jalan kaki','WALKING'],['Pesawat','FLY']].forEach(([n,k],x)=>{g.fillStyle=COL[k];g.fillRect(105+x*250,1765,22,22);text(n,140+x*250,1788,32,'left')});
+ text('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH',540,1850,24);
+ text('(Contains modified Copernicus Sentinel data 2024)',540,1885,24)}
+function preview(){const c=cam(trips);map.jumpTo({center:[c.lng,c.lat],zoom:c.z,pitch:50});map.once('idle',()=>draw(trips.length-1,1,true))}
+const idle=()=>new Promise(r=>{map.once('idle',r);setTimeout(r,4000);map.triggerRepaint()});
+async function play(record){$('play').disabled=$('rec').disabled=true;const id=++run;
+ const V=trips.map(t=>cam([t])),full=cam(trips);
+ for(let i=0;i<trips.length;i++){say(`Memuat peta ${i+1}/${trips.length}`);map.jumpTo({center:[V[i].lng,V[i].lat],zoom:V[i].z,pitch:55});await idle()}
+ let rec,out,copy;const c={...V[0]};
+ if(record){out=document.createElement('canvas');out.width=1080;out.height=1920;const o=out.getContext('2d');
+  copy=()=>{o.drawImage(map.getCanvas(),0,0,1080,1920);o.drawImage($('ov'),0,0)};
+  const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const chunks=[];rec=new MediaRecorder(out.captureStream(30),{mimeType:type,videoBitsPerSecond:14e6});rec.ondataavailable=e=>chunks.push(e.data);
+  rec.onstop=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(chunks,{type}));a.download='perjalanan-2026.'+(type.includes('mp4')?'mp4':'webm');a.textContent='Simpan video';a.style.color='#fff';$('st').replaceChildren(a);a.click()};rec.start()}
+ say(record?'Merekam, jangan pindah tab':'Memutar');const t0=performance.now();let last=t0;
+ (function step(now){if(id!=run)return;const s=Math.max(0,(now-t0)/1000),u=Math.min(s/30,1),done=u>=1;
+  let i=trips.findIndex(t=>u<t.b);if(i<0)i=trips.length-1;const t=trips[i],f=done?1:Math.min((u-t.a)/(t.b-t.a)/.85,1),to=u>.96?full:V[i];
+  const k=1-Math.pow(.92,Math.max(0,now-last)/33);last=now;for(const key in c)c[key]+=(to[key]-c[key])*k;
+  map.jumpTo({center:[c.lng,c.lat],zoom:c.z,pitch:55,bearing:18*Math.sin(s/34*6.28)});map.redraw();draw(i,f,done);copy&&copy();
+  if(s<34)requestAnimationFrame(step);else{rec&&rec.stop();if(!rec)say('Selesai');$('play').disabled=$('rec').disabled=false}})(t0)}
+$('play').onclick=()=>play(false);$('rec').onclick=()=>play(true);
+</script></body></html>
